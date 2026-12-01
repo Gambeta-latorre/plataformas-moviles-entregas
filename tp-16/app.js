@@ -151,6 +151,23 @@ function mostrarDetalle(nombre) {
 }
 
 // ============================================================
+// PEDIR DATOS A LA API
+// ============================================================
+// Pide una dirección y devuelve la respuesta convertida a objeto JS.
+// fetch solo falla solo cuando no hay conexión: si el servidor contesta
+// con un error (404, 500...) hay que revisarlo con "respuesta.ok".
+// Con "throw" cortamos acá y el error lo atrapa el "catch".
+async function pedirDatos(url) {
+    const respuesta = await fetch(url);
+
+    if (!respuesta.ok) {
+        throw new Error(`La API respondió con el código ${respuesta.status}`);
+    }
+
+    return respuesta.json(); // convertimos la respuesta a objeto JS
+}
+
+// ============================================================
 // CARGAR POKÉMON DESDE LA API
 // ============================================================
 // "async" permite usar "await" adentro: esperar la respuesta
@@ -161,19 +178,24 @@ async function cargarPokemon(cantidad) {
     spinner.classList.remove("d-none");
     btnMas.disabled = true;
 
+    // Si quedó el aviso de un intento anterior, lo borramos.
+    // "?." hace que no pase nada cuando no hay ningún aviso.
+    document.getElementById("avisoError")?.remove();
+
     try {
         // 2) Pedimos la LISTA de pokémon.
         //    Ej: .../pokemon?limit=151&offset=0
         //    La respuesta trae { next, results: [{ name, url }, ...] }
-        const respuesta = await fetch(`${API}?limit=${cantidad}&offset=${offset}`);
-        const datos = await respuesta.json(); // convertimos la respuesta a objeto JS
+        const datos = await pedirDatos(`${API}?limit=${cantidad}&offset=${offset}`);
 
         // 3) La lista solo trae nombre y URL, pero necesitamos imagen y tipos.
         //    Por eso pedimos el DETALLE de cada uno (su URL).
         //    Promise.all hace todos los pedidos a la vez y espera a que terminen.
+        //    Si uno solo falla, no se agrega ninguna carta: así, al
+        //    reintentar, no aparecen pokémon repetidos.
         const detalles = await Promise.all(
             datos.results.map(function (p) {
-                return fetch(p.url).then(function (r) { return r.json(); });
+                return pedirDatos(p.url);
             })
         );
 
@@ -196,7 +218,7 @@ async function cargarPokemon(cantidad) {
         console.error(error);
         grilla.insertAdjacentHTML(
             "beforeend",
-            `<div class="col-12"><div class="alert alert-danger">No se pudieron cargar los pokémon. Intentá de nuevo.</div></div>`
+            `<div id="avisoError" class="col-12"><div class="alert alert-danger" role="alert">No se pudieron cargar los pokémon. Intentá de nuevo con el botón de abajo.</div></div>`
         );
     } finally {
         // "finally" se ejecuta siempre, haya salido bien o mal:
@@ -211,8 +233,10 @@ async function cargarPokemon(cantidad) {
 // ============================================================
 
 // Al tocar "Ver más pokémon", cargamos 30 más.
+// Si la primera carga había fallado (offset sigue en 0),
+// volvemos a pedir los 151 en lugar de solo 30.
 btnMas.addEventListener("click", function () {
-    cargarPokemon(CANTIDAD_EXTRA);
+    cargarPokemon(offset === 0 ? CANTIDAD_INICIAL : CANTIDAD_EXTRA);
 });
 
 // Al abrir la página, cargamos los primeros 151.
